@@ -16,6 +16,14 @@ namespace SohGui {
 extern std::shared_ptr<SohMenu> mSohMenu;
 using namespace UIWidgets;
 
+// Greys out the widgets that do nothing while "Use Enemy Limits" is off.
+static void DisableWithoutHiveShockLimits(WidgetInfo& info) {
+    if (!CVarGetInteger(CVAR_REMOTE_HIVESHOCK("UseLimits"), 1)) {
+        info.options->disabled = true;
+        info.options->disabledTooltip = "Turned off by \"Use Enemy Limits\".";
+    }
+}
+
 void SohMenu::AddMenuNetwork() {
     // Add Network Menu
     AddMenuEntry("Network", CVAR_SETTING("Menu.NetworkSidebarSection"));
@@ -222,8 +230,17 @@ void SohMenu::AddMenuNetwork() {
                 HiveShock::Instance->Enable();
             }
         });
+    AddWidget(path, "Use Enemy Limits", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_REMOTE_HIVESHOCK("UseLimits"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "On: the limits below apply, and the enemies that do not fit wait in the queue.\n"
+            "Off: the limits are ignored and every enemy enters right away, one after another. Many enemies together "
+            "can lower the frame rate or make the game unstable, and some hits may not register. Only a safety cap of "
+            "100 alive stays."));
     AddWidget(path, "Enemy Load Limit: %d", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_REMOTE_HIVESHOCK("MaxLoad"))
+        .PreFunc(DisableWithoutHiveShockLimits)
         .Options(IntSliderOptions().Min(4).Max(100).DefaultValue(14).Format("%d").Tooltip(
             "How many enemies spawned through HiveShock can be alive at once. Each enemy uses "
             "1 to 4 points (bats and cuccos 1, Dark Link and Iron Knuckles 4). Extra spawns are "
@@ -240,6 +257,7 @@ void SohMenu::AddMenuNetwork() {
     });
     AddWidget(path, "Elite Head Start: %d", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_REMOTE_HIVESHOCK("EliteReserve"))
+        .PreFunc(DisableWithoutHiveShockLimits)
         .Options(IntSliderOptions().Min(0).Max(40).DefaultValue(10).Format("%d").Tooltip(
             "Points on top of the Enemy Load Limit that only elite enemies (Iron Knuckle, Dark "
             "Link, Stalfos...) can use, so the first ones enter at once without waiting for "
@@ -249,6 +267,7 @@ void SohMenu::AddMenuNetwork() {
             "head start off."));
     AddWidget(path, "Elite Enemies First", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_REMOTE_HIVESHOCK("ElitePriority"))
+        .PreFunc(DisableWithoutHiveShockLimits)
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Elite enemies (Iron Knuckle, Garo Master, Eyegore, Dark Link, Dinolfos, Lizalfos, Stalfos, Garo, "
@@ -263,11 +282,13 @@ void SohMenu::AddMenuNetwork() {
               WIDGET_TEXT);
     AddWidget(path, "Max HiveShock Enemies Alive: %d", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_REMOTE_HIVESHOCK("MaxAlive"))
+        .PreFunc(DisableWithoutHiveShockLimits)
         .Options(IntSliderOptions().Min(8).Max(80).DefaultValue(32).Format("%d").Tooltip(
             "Most enemies spawned through HiveShock that can be alive at once, whatever their "
             "weight. Default 32. Higher values can hurt performance or stability."));
     AddWidget(path, "Max Enemies In The Scene: %d", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_REMOTE_HIVESHOCK("MaxSceneEnemies"))
+        .PreFunc(DisableWithoutHiveShockLimits)
         .Options(IntSliderOptions().Min(16).Max(100).DefaultValue(40).Format("%d").Tooltip(
             "Most enemies allowed in the scene in total, counting the game's own. Default 40. "
             "Spawns wait while the scene is at this number. Higher values can hurt performance or "

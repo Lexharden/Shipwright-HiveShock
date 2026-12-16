@@ -104,10 +104,13 @@ constexpr float kDefaultShockDamage = 8.0f;
 // The player can raise them in Network > HiveShock (gRemote.HiveShock.MaxAlive / MaxSceneEnemies).
 constexpr s32 kDefaultMaxAlive = 32;
 constexpr s32 kDefaultMaxSceneEnemies = 40;
+// With the limits turned off (gRemote.HiveShock.UseLimits = 0) only this many injected enemies can be alive at once.
+constexpr s32 kSafetyCap = 100;
 // Soft budget: sum of SpawnDef::weight of the live injected enemies. Configurable with gRemote.HiveShock.MaxLoad.
 constexpr s32 kDefaultMaxLoad = 14;
 // Gameplay runs at 20 frames/s. Spawns are released at most one every ~0.4 s so a refill never arrives as a burst.
 constexpr u32 kSpawnGapFrames = 8;
+constexpr u32 kSpawnGapFramesNoLimits = 2;
 // Enemies this heavy or heavier are "elite": they go ahead of the ordinary ones in the queue (Iron Knuckle, Garo
 // Master, Eyegore, Dark Link, Dinolfos, Lizalfos, Stalfos, Garo, Floormaster, White Wolfos). Turn off with
 // gRemote.HiveShock.ElitePriority.
@@ -1014,6 +1017,11 @@ size_t CountLiveTrackedEnemies() {
     return gTrackedEnemies.size();
 }
 
+// Off: MaxLoad, EliteReserve, ElitePriority, MaxAlive and MaxSceneEnemies are ignored; only kSafetyCap stays.
+bool UseLimits() {
+    return CVarGetInteger(CVAR_REMOTE_HIVESHOCK("UseLimits"), 1) != 0;
+}
+
 s32 GetMaxAlive() {
     return std::max(1, CVarGetInteger(CVAR_REMOTE_HIVESHOCK("MaxAlive"), kDefaultMaxAlive));
 }
@@ -1064,6 +1072,9 @@ HiveShockAdmission::Loads CurrentLoads() {
 // if it does not fit, the spawn simply waits until something dies. Elite enemies have their own bank (and a few
 // reserved slots under the headcount caps), so ordinary enemies filling the pool never block them.
 const char* NoRoomReason(const SpawnDef& def) {
+    if (!UseLimits()) {
+        return static_cast<s32>(CountLiveTrackedEnemies()) < kSafetyCap ? nullptr : "the safety cap is reached";
+    }
     if (!IsTrackedSpawnName(def.name)) {
         return CountSceneEnemies() < GetMaxSceneEnemies() ? nullptr : "the scene has too many enemies";
     }
@@ -1886,7 +1897,7 @@ void UpdateStatsSnapshot() {
     gStatWaiting = waiting;
     gStatEliteWaiting = eliteWaiting;
 
-    const s32 reserve = GetEliteReserve();
+    const s32 reserve = UseLimits() ? GetEliteReserve() : 0; // 0 hides it in the counter
     gStatEliteBankMax = reserve;
     gStatEliteBank = std::min(CurrentLoads().elite, reserve);
 }
@@ -1935,7 +1946,8 @@ void TickPendingSpawns() {
     // room load) ends the scan. A spawn that is only blocked for itself (boss room, Lizalfos mini-boss) is stepped
     // over and kept.
     using HiveShockAdmission::Lane;
-    const bool elitePriority = CVarGetInteger(CVAR_REMOTE_HIVESHOCK("ElitePriority"), 1) != 0;
+    const bool useLimits = UseLimits();
+    const bool elitePriority = useLimits && CVarGetInteger(CVAR_REMOTE_HIVESHOCK("ElitePriority"), 1) != 0;
     bool laneBlocked[2] = { false, false };
     for (int pass = elitePriority ? 0 : 1; pass < 2; pass++) {
         if (pass == 1 && elitePriority && laneBlocked[static_cast<int>(Lane::Elite)]) {
@@ -1973,7 +1985,7 @@ void TickPendingSpawns() {
                     }
                     gPendingSpawns.erase(it);
                     gBacklogDirty = true;
-                    gNextSpawnTick = gTick + kSpawnGapFrames;
+                    gNextSpawnTick = gTick + (useLimits ? kSpawnGapFrames : kSpawnGapFramesNoLimits);
                     return;
                 case ApplyResult::Deferred:
                     return;
